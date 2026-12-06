@@ -1,0 +1,20 @@
+# Sellmate 수집기 — 1단계 (파일 수신 검증)
+
+셀메이트 관리자에서 정상적으로 내보낸 파일만 수신합니다. 상품/재고 수정, 유료 API, 인증정보 수집, 기존 DB 쓰기는 하지 않습니다. 관리자 다운로드 자동화 자체는 아직 구현·검증되지 않았습니다.
+
+업무용 Windows PC에 Python 3.11 이상 설치 후 `python -m pip install openpyxl`을 실행하고, 사용자 전용 폴더의 `inbox`에 당일 내보낸 파일을 넣습니다. CSV 또는 XLSX 형식만 지원합니다.
+
+| 파일명 (확장자 csv 또는 xlsx) | 자료 |
+|---|---|
+| products | 전체 상품 및 사입원가·공급처 |
+| options | 옵션 정보 |
+| stock | 현재고·가용재고 |
+| movements | 입출고 |
+| purchase_orders | 발주 |
+| pending_receipts | 미입고 |
+
+실행: `python collect.py --inbox inbox --archive archive`
+
+매 실행 결과는 날짜 및 실행번호별 원본 복사본과 manifest.json에 기록합니다. 누락, 중복, 오래된 파일, 빈 파일은 종료코드 2입니다. received_unverified는 파일 수신 성공으로만 표시하며 전체 상품 수집 완료나 필드 정확도 검증을 의미하지 않습니다.
+
+실제 엑셀 열 이름, 옵션코드, 기간 필터를 확인한 다음 정규화 및 Cafe24 번호 매칭을 구현하고 `daily_report.inventory_snapshots`에 직접 덮어쓰기 전에 별도 스테이징 영역에서 대조합니다. 기존 HERO/CRM/DAILY REPORT 및 MASTER는 수정하지 않습니다. 실데이터, 인증정보, 원가 등은 공개 GitHub에 올리지 않습니다.
