@@ -1,0 +1,63 @@
+name: MISHARP Admin catalog refresh
+on:
+  push:
+    branches: [admin-catalog-audit, main]
+    paths:
+      - scripts/sync_admin_catalog.py
+      - tests/test_sync_admin_catalog.py
+      - .github/workflows/admin_catalog.yml
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "상품 저장 없이 조회만"
+        type: boolean
+        default: true
+  schedule:
+    - cron: "5 19 * * 0"
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "pytest>=8,<10"
+      - run: python -m pytest tests/test_sync_admin_catalog.py -q
+  catalog:
+    if: github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    concurrency:
+      group: misharp-data-sync
+      cancel-in-progress: false
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      DATABASE_SCHEMA: ${{ secrets.DATABASE_SCHEMA }}
+      TOKEN_ENCRYPTION_KEY: ${{ secrets.TOKEN_ENCRYPTION_KEY }}
+      CAFE24_MALL_ID: ${{ secrets.CAFE24_MALL_ID }}
+      CAFE24_CLIENT_ID: ${{ secrets.CAFE24_CLIENT_ID }}
+      CAFE24_CLIENT_SECRET: ${{ secrets.CAFE24_CLIENT_SECRET }}
+      CAFE24_REDIRECT_URI: ${{ secrets.CAFE24_REDIRECT_URI }}
+      CAFE24_SCOPES: ${{ secrets.CAFE24_SCOPES }}
+      CAFE24_API_VERSION: ${{ secrets.CAFE24_API_VERSION }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Refresh product catalog
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            python -m scripts.sync_admin_catalog --catalog --dry-run
+          else
+            python -m scripts.sync_admin_catalog --catalog
+          fi
+      - name: Validate order item and claim fields
+        run: python -m scripts.sync_admin_catalog --orders-audit
