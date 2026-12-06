@@ -147,7 +147,8 @@ def main():
     if args.orders_audit:
         day=datetime.now(ZoneInfo("Asia/Seoul")).date()-timedelta(days=1)
         for i in range(7):
-            print("ORDER AUDIT",audit_orders(client,cfg.cafe24_shop_no,day-timedelta(days=i)))
+            audit=audit_orders(client,cfg.cafe24_shop_no,day-timedelta(days=i))
+            print("ORDER AUDIT",audit["day"],"items_complete",audit["missing_items"]==0,"has_orders",audit["orders"]>0,"status_codes",sorted(audit["statuses"]),"claim_fields",audit["claim_fields"])
     if args.catalog:
         rows=collect_catalog(client,cfg.cafe24_shop_no)
         print("CATALOG",len(rows),"products", "dry_run",args.dry_run)
