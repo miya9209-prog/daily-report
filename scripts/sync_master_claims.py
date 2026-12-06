@@ -5,6 +5,7 @@ Refunds use actual completed refund_date, separately from the order cohort.
 from __future__ import annotations
 import argparse
 import os
+import re
 from collections import Counter,defaultdict
 from datetime import datetime,timedelta
 from decimal import Decimal,InvalidOperation
@@ -25,6 +26,14 @@ R_PENDING={"R00","R10","R12","R13","R20","R30","R31","R34","R35","R36"}
 UNPAID={"N00","C47","C48","C49"}
 KNOWN_OTHER={"C11","R11","E00","E10","E11","E12","E13","E20","E30","E31","E32","E33","E34","E35","E36","E40","E41","E50","E51","N01","N02","N03","N10","N20","N21","N22","N30","N40","N50"}
 
+def local_day(value):
+    if not value:
+        raise ValueError('Missing source date')
+    dt=datetime.fromisoformat(str(value).replace('Z','+00:00'))
+    if dt.tzinfo is not None:
+        dt=dt.astimezone(ZoneInfo('Asia/Seoul'))
+    return dt.date()
+
 def order_pages(client,shop,day):
     seen=set()
     for offset in range(0,5001,100):
@@ -33,6 +42,8 @@ def order_pages(client,shop,day):
         if not isinstance(batch,list):
             raise ValueError("Unexpected orders response")
         for order in batch:
+            if local_day(order.get('order_date'))!=day:
+                raise ValueError('Order date outside requested cohort')
             key=order.get("order_id")
             if not key or key in seen:
                 raise ValueError("Duplicate or missing order key")
@@ -75,7 +86,7 @@ def claims_for_orders(orders):
             p["r"]|=status in R_DONE
             p["p"]|=status in C_PENDING|R_PENDING
             reason=i.get("claim_reason_type")
-            if status in C_DONE|R_DONE and isinstance(reason,str) and reason.isalnum() and len(reason)<=12:
+            if status in C_DONE|R_DONE and isinstance(reason,str) and re.fullmatch(r"[A-Z][0-9]?",reason):
                 p["reason"].add(reason)
         for sku,p in pairs.items():
             s=stats[sku]
@@ -112,7 +123,7 @@ def refunds_for_day(client,shop,day):
             if not key or key in seen:
                 raise ValueError("Missing or duplicate refund key")
             seen.add(key)
-            if r.get("status")!="T" or r.get("currency")!="KRW" or str(r.get("refund_date") or "")[:10]!=day.isoformat():
+            if r.get("status")!="T" or r.get("currency")!="KRW" or local_day(r.get("refund_date"))!=day:
                 raise ValueError("Refund date, currency or status mismatch")
             try:
                 amount=Decimal(str(r.get("actual_refund_amount")))
