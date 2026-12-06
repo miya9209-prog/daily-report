@@ -1,7 +1,11 @@
 name: MISHARP MASTER daily export
 on:
   push:
-    branches: [master-sync-daily-kpi, master-sync-product-7d, master-hero-score-qty, master-sera-snapshot]
+    branches: [master-sync-daily-kpi, master-sync-product-7d, master-hero-score-qty, master-sera-snapshot, master-product-90d-claims, main]
+    paths:
+      - scripts/sync_master_90d.py
+      - tests/test_sync_master_90d.py
+      - .github/workflows/master_sync.yml
   pull_request:
     paths:
       - scripts/sync_master.py
@@ -10,6 +14,8 @@ on:
       - tests/test_sync_master_products.py
       - scripts/sync_master_sera.py
       - tests/test_sync_master_sera.py
+      - scripts/sync_master_90d.py
+      - tests/test_sync_master_90d.py
       - .github/workflows/master_sync.yml
   workflow_dispatch:
     inputs:
@@ -33,9 +39,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install "pytest>=8,<10"
-      - run: python -m pytest tests/test_sync_master.py tests/test_sync_master_products.py tests/test_sync_master_sera.py -q
+      - run: python -m pytest tests/test_sync_master.py tests/test_sync_master_products.py tests/test_sync_master_sera.py tests/test_sync_master_90d.py -q
   export:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push')
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -76,4 +82,13 @@ jobs:
             python -m scripts.sync_master_sera --dry-run
           else
             python -m scripts.sync_master_sera
+          fi
+      - name: Export rolling 90-day product snapshot
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            python -m scripts.sync_master_90d --dry-run
+          else
+            python -m scripts.sync_master_90d
           fi
