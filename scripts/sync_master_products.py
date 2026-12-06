@@ -9,8 +9,8 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from scripts.sync_master import serial, finite
 
-HEADER = ["Date","SKU","Product","Category","Detail Views","Cart Adds","Orders","Revenue","OpV","Cart Rate","AOV","Stock","Ad Exposure","7D Ad Spend","7D Ad Revenue","ROAS","Cancel+Return","New Product","Candidate Flag"]
-OWNED = {0:"A",1:"B",2:"C",4:"E",5:"F",6:"G",7:"H"}
+HEADER = ["Date","SKU","Product","Category","Detail Views","Cart Adds","Orders","Revenue","OpV","Cart Rate","AOV","Stock","Ad Exposure","7D Ad Spend","7D Ad Revenue","ROAS","Cancel+Return","New Product","Candidate Flag","7D Sold Qty"]
+OWNED = {0:"A",1:"B",2:"C",4:"E",5:"F",6:"G",7:"H",19:"T"}
 TIME_SENSITIVE = (11,12,13,14,16,17)
 TAB = "PRODUCT_7D"
 
@@ -28,7 +28,7 @@ def plan(rows, records, end, capacity):
     current = {}
     for r in records:
         k = key(r["product_no"])
-        if k in current or not all(finite(r[c]) and r[c] >= 0 for c in ("views","carts","orders","revenue")):
+        if k in current or not all(finite(r[c]) and r[c] >= 0 for c in ("views","carts","orders","revenue","sold_qty")):
             raise ValueError("Invalid or duplicate source product; no write")
         current[k] = r
     existing = {}
@@ -36,7 +36,7 @@ def plan(rows, records, end, capacity):
     for i, values in enumerate(rows[1:], 2):
         row = values + [""] * (len(HEADER)-len(values))
         if not row[1]:
-            if any(row[c] not in ("",None) for c in (0,2,3,4,5,6,7,*TIME_SENSITIVE)):
+            if any(row[c] not in ("",None) for c in (0,2,3,4,5,6,7,19,*TIME_SENSITIVE)):
                 raise ValueError("Unkeyed product input; no write")
             continue
         k = key(row[1])
@@ -53,7 +53,7 @@ def plan(rows, records, end, capacity):
         updates.append({"range":f"{TAB}!{col}{index}","values":[[value]]})
     for k, (i,row) in existing.items():
         if k not in current:
-            for c in (0,4,5,6,7):
+            for c in (0,4,5,6,7,19):
                 if row[c] not in ("",None):
                     put(i,OWNED[c],"")
     for k,r in sorted(current.items(),key=lambda item:int(item[0])):
@@ -64,7 +64,7 @@ def plan(rows, records, end, capacity):
             i,row = last,[""]*len(HEADER)
         if i>capacity:
             raise ValueError("PRODUCT_7D grid capacity exceeded; expand before export")
-        desired = {0:serial(end),1:k,2:r["product_name"] or "",4:r["views"],5:r["carts"],6:r["orders"],7:r["revenue"]}
+        desired = {0:serial(end),1:k,2:r["product_name"] or "",4:r["views"],5:r["carts"],6:r["orders"],7:r["revenue"],19:r["sold_qty"]}
         for c,v in desired.items():
             if row[c]!=v:
                 put(i,OWNED[c],v)
@@ -99,7 +99,7 @@ def main():
           (array_agg(product_name ORDER BY date DESC) FILTER
             (WHERE product_name IS NOT NULL AND product_name<>''))[1] AS product_name,
           sum(product_views) AS views,sum(add_cart_count) AS carts,
-          sum(order_count) AS orders,sum(order_amount) AS revenue
+          sum(order_count) AS orders,sum(order_amount) AS revenue,sum(sold_qty) AS sold_qty
           FROM {product} WHERE date BETWEEN :start AND :end AND product_no>0
           GROUP BY product_no ORDER BY product_no
         """),params)
@@ -112,7 +112,7 @@ def main():
     capacity=next(s["properties"]["gridProperties"]["rowCount"] for s in meta["sheets"] if s["properties"]["title"]==TAB)
     values=api.values()
     def read():
-        return values.get(spreadsheetId=sheet_id,range=f"{TAB}!A1:S{capacity}",valueRenderOption="FORMULA",dateTimeRenderOption="SERIAL_NUMBER").execute().get("values",[])
+        return values.get(spreadsheetId=sheet_id,range=f"{TAB}!A1:T{capacity}",valueRenderOption="FORMULA",dateTimeRenderOption="SERIAL_NUMBER").execute().get("values",[])
     changes=plan(read(),records,end,capacity)
     print(f"PRODUCT_7D: {start}~{end}; {len(records)} products; {len(changes)} cell updates; dry_run={args.dry_run}")
     if args.dry_run or not changes:
