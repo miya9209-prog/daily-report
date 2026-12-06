@@ -1,0 +1,63 @@
+name: MISHARP claims and refunds export
+on:
+  push:
+    branches: [master-product-90d-claims, main]
+    paths:
+      - scripts/sync_master_claims.py
+      - tests/test_sync_master_claims.py
+      - .github/workflows/master_claims.yml
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "조회 검증만 실행"
+        type: boolean
+        default: true
+  schedule:
+    - cron: "20 22 * * *"
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "pytest>=8,<10"
+      - run: python -m pytest tests/test_sync_master_claims.py -q
+  export:
+    if: github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    concurrency:
+      group: misharp-data-sync
+      cancel-in-progress: false
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      DATABASE_SCHEMA: ${{ secrets.DATABASE_SCHEMA }}
+      TOKEN_ENCRYPTION_KEY: ${{ secrets.TOKEN_ENCRYPTION_KEY }}
+      CAFE24_MALL_ID: ${{ secrets.CAFE24_MALL_ID }}
+      CAFE24_CLIENT_ID: ${{ secrets.CAFE24_CLIENT_ID }}
+      CAFE24_CLIENT_SECRET: ${{ secrets.CAFE24_CLIENT_SECRET }}
+      CAFE24_REDIRECT_URI: ${{ secrets.CAFE24_REDIRECT_URI }}
+      CAFE24_SCOPES: ${{ secrets.CAFE24_SCOPES }}
+      CAFE24_API_VERSION: ${{ secrets.CAFE24_API_VERSION }}
+      GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+      MASTER_SHEET_ID: ${{ vars.MASTER_SHEET_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Export paid order product cohort and completed refunds
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            python -m scripts.sync_master_claims --dry-run
+          else
+            python -m scripts.sync_master_claims
+          fi
