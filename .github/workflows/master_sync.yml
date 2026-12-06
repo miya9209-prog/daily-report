@@ -1,7 +1,7 @@
 name: MISHARP MASTER daily export
 on:
   push:
-    branches: [master-sync-daily-kpi, master-sync-product-7d]
+    branches: [master-sync-daily-kpi, master-sync-product-7d, master-hero-score-qty]
   pull_request:
     paths:
       - scripts/sync_master.py
