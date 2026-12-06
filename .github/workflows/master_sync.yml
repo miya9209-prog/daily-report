@@ -1,11 +1,13 @@
 name: MISHARP MASTER daily export
 on:
   push:
-    branches: [master-sync-daily-kpi]
+    branches: [master-sync-daily-kpi, master-sync-product-7d]
   pull_request:
     paths:
       - scripts/sync_master.py
       - tests/test_sync_master.py
+      - scripts/sync_master_products.py
+      - tests/test_sync_master_products.py
       - .github/workflows/master_sync.yml
   workflow_dispatch:
     inputs:
@@ -29,7 +31,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install "pytest>=8,<10"
-      - run: python -m pytest tests/test_sync_master.py -q
+      - run: python -m pytest tests/test_sync_master.py tests/test_sync_master_products.py -q
   export:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     needs: test
@@ -54,4 +56,13 @@ jobs:
             python -m scripts.sync_master --dry-run
           else
             python -m scripts.sync_master
+          fi
+      - name: Export rolling seven-day products
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            python -m scripts.sync_master_products --dry-run
+          else
+            python -m scripts.sync_master_products
           fi
