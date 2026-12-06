@@ -1,13 +1,15 @@
 name: MISHARP MASTER daily export
 on:
   push:
-    branches: [master-sync-daily-kpi, master-sync-product-7d, master-hero-score-qty]
+    branches: [master-sync-daily-kpi, master-sync-product-7d, master-hero-score-qty, master-sera-snapshot]
   pull_request:
     paths:
       - scripts/sync_master.py
       - tests/test_sync_master.py
       - scripts/sync_master_products.py
       - tests/test_sync_master_products.py
+      - scripts/sync_master_sera.py
+      - tests/test_sync_master_sera.py
       - .github/workflows/master_sync.yml
   workflow_dispatch:
     inputs:
@@ -31,7 +33,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install "pytest>=8,<10"
-      - run: python -m pytest tests/test_sync_master.py tests/test_sync_master_products.py -q
+      - run: python -m pytest tests/test_sync_master.py tests/test_sync_master_products.py tests/test_sync_master_sera.py -q
   export:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     needs: test
@@ -65,4 +67,13 @@ jobs:
             python -m scripts.sync_master_products --dry-run
           else
             python -m scripts.sync_master_products
+          fi
+      - name: Export separate SERA snapshot
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            python -m scripts.sync_master_sera --dry-run
+          else
+            python -m scripts.sync_master_sera
           fi
