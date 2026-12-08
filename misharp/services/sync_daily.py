@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta
 
 from ..connectors.cafe24_analytics import Cafe24AnalyticsClient
 from ..connectors.cafe24_admin import Cafe24AdminClient
-from ..connectors.google_adsheet import GoogleAdSheetClient
+from ..connectors.google_adsheet import GoogleAdSheetClient, assess_channel_coverage
 from ..connectors.iapps import IAppsClient
 from ..connectors.sellmate import SellmateClient
 from ..db import session_scope
@@ -130,7 +130,9 @@ def sync_google_ad_costs(
     if start_day and end_day and end_day < start_day:
         raise ValueError("Google 광고비 종료일은 시작일보다 빠를 수 없습니다.")
 
-    costs = GoogleAdSheetClient().fetch_daily_costs()
+    client = GoogleAdSheetClient()
+    costs = client.fetch_daily_costs()
+    channels = client.fetch_channel_costs()
     if start_day is not None:
         costs = {d: cost for d, cost in costs.items() if d >= start_day}
     if end_day is not None:
@@ -160,6 +162,21 @@ def sync_google_ad_costs(
                     else:
                         upsert_daily(db,day,sources=sources)
                     continue
+                if day >= _local_today() - timedelta(days=7):
+                    coverage = assess_channel_coverage(day, cost, channels)
+                    sources["ad_channel_coverage"] = coverage
+                    if coverage["status"] != "complete":
+                        sources["ad_cost_status"] = "partial_unverified"
+                        sources["ad_cost_candidate"] = cost
+                        if existing is not None:
+                            if existing.ad_cost == 0 and sources.get("ad_cost") == "google_sheets":
+                                existing.ad_cost = None
+                                existing.ad_cost_ratio = None
+                            existing.sources = sources
+                            db.flush()
+                        else:
+                            upsert_daily(db, day, sources=sources)
+                        continue
                 sources["ad_cost"] = "google_sheets"
                 sources["ad_cost_status"] = "source_value"
                 sources.pop("ad_cost_candidate",None)
