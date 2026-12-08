@@ -22,3 +22,19 @@ def test_capacity_and_layout_guard():
         plan([[TITLE],["note"],HEADER],snapshot([data()],D),3)
     with pytest.raises(ValueError,match="layout"):
         plan([["Wrong"],["note"],HEADER],snapshot([data()],D),5000)
+
+def test_preserve_known_formula_on_refresh():
+    old=snapshot([data(50)],D)
+    old[0][21]='=IF(OR(T4="",N4="",R4=""),"",R4-N4*T4)'
+    new=snapshot([data(60)],D)
+    updates=plan([[TITLE],["note"],HEADER]+old,new,5000)
+    assert updates
+    assert all("!V" not in x["range"] and ":X" not in x["range"] or x["range"].startswith("PRODUCT_90D!W") for x in updates)
+    assert plan([[TITLE],["note"],HEADER]+[new[0][:21]+[old[0][21]]+new[0][22:]],new,5000)==[]
+
+def test_unknown_formula_still_blocks():
+    rows=snapshot([data(50)],D)
+    old=[list(rows[0])]
+    old[0][21]="=1"
+    with pytest.raises(ValueError,match="Unexpected formula"):
+        plan([[TITLE],["note"],HEADER]+old,rows,5000)
