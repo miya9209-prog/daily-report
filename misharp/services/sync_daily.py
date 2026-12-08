@@ -142,7 +142,27 @@ def sync_google_ad_costs(
             for day, cost in costs.items():
                 existing = db.get(DailyCondition, day)
                 sources = dict(existing.sources or {}) if existing else {}
+                # A recent zero may be an unpopulated advertising-sheet formula.
+                # Never substitute Meta-only spend for the all-channel total.
+                if cost < 0:
+                    raise ValueError(f"Negative ad cost on {day}")
+                if cost == 0 and day >= _local_today() - timedelta(days=7):
+                    sources["ad_cost_status"] = "zero_unverified"
+                    sources["ad_cost_candidate"] = 0
+                    if existing is not None:
+                        if existing.ad_cost == 0 and sources.get("ad_cost") == "google_sheets":
+                            existing.ad_cost = None
+                            existing.ad_cost_ratio = None
+                        elif existing.ad_cost is not None and existing.ad_cost > 0:
+                            sources["ad_cost_status"] = "zero_conflicts_with_previous_total"
+                        existing.sources = sources
+                        db.flush()
+                    else:
+                        upsert_daily(db,day,sources=sources)
+                    continue
                 sources["ad_cost"] = "google_sheets"
+                sources["ad_cost_status"] = "source_value"
+                sources.pop("ad_cost_candidate",None)
                 ratio = (
                     cost / existing.paid_amount * 100
                     if existing and existing.paid_amount
