@@ -3,6 +3,8 @@ on:
   push:
     branches: [master-sync-daily-kpi, master-sync-product-7d, master-hero-score-qty, master-sera-snapshot, master-product-90d-claims, main]
     paths:
+      - scripts/sync_master_products.py
+      - tests/test_sync_master_products.py
       - scripts/sync_master_90d.py
       - tests/test_sync_master_90d.py
       - .github/workflows/master_sync.yml

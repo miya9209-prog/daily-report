@@ -1,9 +1,11 @@
 """Refresh the current Cafe24 seven-day product snapshot in MASTER.
 Keep stable product-number rows; never move manual inputs or write formulas.
-Block stale date-sensitive enrichments rather than treating them as current.
+Archive stale date-sensitive manual values before clearing them on rollover.
 """
 from __future__ import annotations
 import argparse
+import hashlib
+import json
 import os
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -20,7 +22,23 @@ def key(value):
         raise ValueError("Invalid product number; no write")
     return str(int(s))
 
-def plan(rows, records, end, capacity):
+def stale_inputs(rows, end):
+    """Only literal date-sensitive inputs are eligible for archival and clearing."""
+    stale=[]
+    for i, values in enumerate(rows[1:], 2):
+        row=values+[""]*(len(HEADER)-len(values))
+        if not row[1] or row[0]==serial(end):
+            continue
+        for c in TIME_SENSITIVE:
+            v=row[c]
+            if v in ("",None):
+                continue
+            if isinstance(v,str) and v.startswith("="):
+                raise ValueError("Date-sensitive formula requires reconciliation; no write")
+            stale.append((i,c,row[0],row[1],v))
+    return stale
+
+def plan(rows, records, end, capacity, *, archived=False):
     if not rows or rows[0] != HEADER:
         raise ValueError("PRODUCT_7D header mismatch; no write")
     if not records:
@@ -44,13 +62,16 @@ def plan(rows, records, end, capacity):
             raise ValueError("Duplicate product in MASTER; no write")
         if any(isinstance(row[c],str) and row[c].startswith("=") for c in OWNED):
             raise ValueError("Unexpected formula in product inputs; no write")
-        if row[0] != serial(end) and any(row[c] not in ("",None) for c in TIME_SENSITIVE):
+        if not archived and row[0] != serial(end) and any(row[c] not in ("",None) for c in TIME_SENSITIVE):
             raise ValueError("Date-sensitive manual product data must be reconciled first; no write")
         existing[k] = (i,row)
         last = i
     updates = []
     def put(index, col, value):
         updates.append({"range":f"{TAB}!{col}{index}","values":[[value]]})
+    if archived:
+        for i,c,_,_,_ in stale_inputs(rows,end):
+            put(i,chr(65+c),"")
     for k, (i,row) in existing.items():
         if k not in current:
             for c in (0,4,5,6,7,19):
@@ -108,15 +129,32 @@ def main():
         get_settings().google_service_account_info,
         scopes=["https://www.googleapis.com/auth/spreadsheets"])
     api=build("sheets","v4",credentials=credentials,cache_discovery=False).spreadsheets()
-    meta=api.get(spreadsheetId=sheet_id,fields="sheets(properties(title,gridProperties))").execute()
+    meta=api.get(spreadsheetId=sheet_id,fields="sheets(properties(sheetId,title,gridProperties))").execute()
     capacity=next(s["properties"]["gridProperties"]["rowCount"] for s in meta["sheets"] if s["properties"]["title"]==TAB)
     values=api.values()
     def read():
         return values.get(spreadsheetId=sheet_id,range=f"{TAB}!A1:T{capacity}",valueRenderOption="FORMULA",dateTimeRenderOption="SERIAL_NUMBER").execute().get("values",[])
-    changes=plan(read(),records,end,capacity)
-    print(f"PRODUCT_7D: {start}~{end}; {len(records)} products; {len(changes)} cell updates; dry_run={args.dry_run}")
+    before=read()
+    stale=stale_inputs(before,end)
+    changes=plan(before,records,end,capacity,archived=bool(stale))
+    print(f"PRODUCT_7D: {start}~{end}; {len(records)} products; {len(changes)} cell updates; {len(stale)} stale inputs; dry_run={args.dry_run}")
     if args.dry_run or not changes:
         return
+    if stale:
+        # Copy the full source tab before any input is cleared. Reuse the same
+        # content-keyed archive on retry, never overwrite an existing archive.
+        digest=hashlib.sha256(json.dumps(stale,ensure_ascii=False,default=str).encode()).hexdigest()[:12]
+        archive=f"P7D_ARCHIVE_{end:%Y%m%d}_{digest}"
+        props=[s["properties"] for s in meta["sheets"]]
+        if not any(p["title"]==archive for p in props):
+            source_id=next(p["sheetId"] for p in props if p["title"]==TAB)
+            api.batchUpdate(spreadsheetId=sheet_id,body={"requests":[{"duplicateSheet":{"sourceSheetId":source_id,"newSheetName":archive}}]}).execute()
+        saved=values.get(spreadsheetId=sheet_id,range=f"{archive}!A1:T{capacity}",valueRenderOption="FORMULA",dateTimeRenderOption="SERIAL_NUMBER").execute().get("values",[])
+        if stale_inputs(saved,end)!=stale:
+            raise RuntimeError("PRODUCT_7D archive readback mismatch; no write")
+        print(f"PRODUCT_7D archive verified: {archive}; {len(stale)} inputs")
+    if read()!=before:
+        raise RuntimeError("PRODUCT_7D changed during planning; retry without write")
     values.batchUpdate(spreadsheetId=sheet_id,body={"valueInputOption":"RAW","data":changes}).execute()
     if plan(read(),records,end,capacity):
         raise RuntimeError("PRODUCT_7D readback mismatch")

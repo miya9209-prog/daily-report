@@ -29,3 +29,19 @@ def test_capacity_and_empty_guard():
         plan([HEADER],[R],D,1)
     with pytest.raises(ValueError,match="No source"):
         plan([HEADER],[],D,2000)
+
+def test_archived_stale_input_cleared_without_losing_other_manual_fields():
+    from scripts.sync_master_products import stale_inputs
+    row=[serial(D),"123","Test","category",100,10,2,80000,"","","",5]
+    end=D+timedelta(days=1)
+    assert stale_inputs([HEADER,row],end)==[(2,11,serial(D),"123",5)]
+    writes=plan([HEADER,row],[R],end,2000,archived=True)
+    updates={w["range"]:w["values"][0][0] for w in writes}
+    assert updates["PRODUCT_7D!L2"]==""
+    assert updates["PRODUCT_7D!A2"]==serial(end)
+    assert "PRODUCT_7D!D2" not in updates
+
+def test_stale_formula_still_blocks():
+    row=[serial(D),"123","Test","category",100,10,2,80000,"","","","=1"]
+    with pytest.raises(ValueError,match="formula"):
+        plan([HEADER,row],[R],D+timedelta(days=1),2000,archived=True)
