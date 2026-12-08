@@ -59,17 +59,35 @@ def plan(existing,new,capacity):
     if len(new)+3>capacity:
         raise ValueError("PRODUCT_90D capacity exceeded")
     old=[(row+[""]*WIDTH)[:WIDTH] for row in existing[3:]]
-    if any(isinstance(v,str) and v.startswith("=") for row in old for v in row):
-        raise ValueError("Unexpected formula in managed product snapshot")
     if any(len(row)!=WIDTH for row in new):
         raise ValueError("Snapshot width mismatch")
     count=max(len(old),len(new))
-    desired=new+[[""]*WIDTH for _ in range(count-len(new))]
+    desired=[list(row) for row in new]+[[""]*WIDTH for _ in range(count-len(new))]
     previous=old+[[""]*WIDTH for _ in range(count-len(old))]
-    if all(all(same(a,b) for a,b in zip(x,y)) for x,y in zip(previous,desired)):
-        return []
-    return [{"range":f"{TAB}!A{4+i}:X{3+i+len(desired[i:i+300])}",
-             "values":desired[i:i+300]} for i in range(0,count,300)]
+    # The existing user-supplied V formula is row-local and remains valid
+    # when product rows refresh. Reject every other unexpected formula.
+    protected=set()
+    for i,row in enumerate(previous):
+        n=i+4
+        expected=f'=IF(OR(T{n}="",N{n}="",R{n}=""),"",R{n}-N{n}*T{n})'
+        for j,v in enumerate(row):
+            if isinstance(v,str) and v.startswith("="):
+                if j!=21 or v!=expected:
+                    raise ValueError("Unexpected formula in managed product snapshot")
+                protected.add(i)
+                desired[i][21]=v
+    updates=[]
+    # Only change the two non-formula column blocks; update literal margins
+    # individually, never send a formula cell in a RAW write.
+    for i in range(0,count,300):
+        j=min(i+300,count)
+        for a,b,left,right in ((0,21,"A","U"),(22,24,"W","X")):
+            if any(not same(previous[k][l],desired[k][l]) for k in range(i,j) for l in range(a,b)):
+                updates.append({"range":f"{TAB}!{left}{4+i}:{right}{3+j}","values":[row[a:b] for row in desired[i:j]]})
+        for k in range(i,j):
+            if k not in protected and not same(previous[k][21],desired[k][21]):
+                updates.append({"range":f"{TAB}!V{k+4}","values":[[desired[k][21]]]})
+    return updates
 
 def main():
     p=argparse.ArgumentParser()
