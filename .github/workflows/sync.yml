@@ -56,5 +56,5 @@ jobs:
           if [ "${{ github.event.schedule }}" = "13 3 * * *" ]; then
             python -m scripts.sync_all --days 7 --inventory
           else
-            python -m scripts.sync_all --days "${{ inputs.days || '1' }}"
+            python -m scripts.sync_all --days "${{ inputs.days || '2' }}"
           fi

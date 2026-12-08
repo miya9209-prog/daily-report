@@ -25,6 +25,7 @@ on:
         default: true
   schedule:
     - cron: "5 22 * * *"
+    - cron: "20 0 * * *"
 permissions:
   contents: read
 concurrency:
@@ -66,6 +67,7 @@ jobs:
             python -m scripts.sync_master
           fi
       - name: Export rolling seven-day products
+        if: ${{ !cancelled() }}
         env:
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
@@ -75,6 +77,7 @@ jobs:
             python -m scripts.sync_master_products
           fi
       - name: Export separate SERA snapshot
+        if: ${{ !cancelled() }}
         env:
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
@@ -84,6 +87,7 @@ jobs:
             python -m scripts.sync_master_sera
           fi
       - name: Export rolling 90-day product snapshot
+        if: ${{ !cancelled() }}
         env:
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
