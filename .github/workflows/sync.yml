@@ -1,6 +1,12 @@
 name: MISHARP data sync
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - misharp/connectors/google_adsheet.py
+      - misharp/services/sync_daily.py
+      - .github/workflows/sync.yml
   workflow_dispatch:
     inputs:
       days:
@@ -50,7 +56,28 @@ jobs:
           cache: "pip"
       - run: pip install -r requirements.txt
       - run: python -m scripts.migrate_v2
+        if: github.event_name != 'push'
+      - name: Validate and refresh recent advertising costs after deployment
+        if: github.event_name == 'push'
+        run: |
+          python -m pytest tests/test_google_adsheet_coverage.py -q
+          python - <<'PY'
+          from datetime import timedelta
+          from misharp.services.sync_daily import _local_today, sync_google_ad_costs
+          from misharp.db import session_scope
+          from misharp.models import DailyCondition
+          today = _local_today()
+          yesterday = today - timedelta(days=1)
+          print('Advertising dates processed:', sync_google_ad_costs(today - timedelta(days=7), yesterday))
+          with session_scope() as db:
+              row = db.get(DailyCondition, yesterday)
+              if row is None or not (row.sources or {}).get('ad_cost_status'):
+                  raise RuntimeError('Yesterday advertising cost validation missing')
+              print('Advertising cost status:', yesterday, (row.sources or {}).get('ad_cost_status'))
+              print('Channel coverage:', (row.sources or {}).get('ad_channel_coverage'))
+          PY
       - name: Sync
+        if: github.event_name != 'push'
         shell: bash
         run: |
           if [ "${{ github.event.schedule }}" = "13 3 * * *" ]; then
