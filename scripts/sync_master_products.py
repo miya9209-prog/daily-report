@@ -129,7 +129,7 @@ def main():
         get_settings().google_service_account_info,
         scopes=["https://www.googleapis.com/auth/spreadsheets"])
     api=build("sheets","v4",credentials=credentials,cache_discovery=False).spreadsheets()
-    meta=api.get(spreadsheetId=sheet_id,fields="sheets(properties(title,gridProperties))").execute()
+    meta=api.get(spreadsheetId=sheet_id,fields="sheets(properties(sheetId,title,gridProperties))").execute()
     capacity=next(s["properties"]["gridProperties"]["rowCount"] for s in meta["sheets"] if s["properties"]["title"]==TAB)
     values=api.values()
     def read():
